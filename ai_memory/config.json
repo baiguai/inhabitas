@@ -1,0 +1,6 @@
+{
+  "model": "qwen2.5:7b",
+  "agent_label": "Agent",
+  "user_prefix": "You> ",
+  "memory_dir": "ai_memory"
+}

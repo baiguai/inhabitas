@@ -1,0 +1,2 @@
+# The first non-comment line is prepended to every user message behind the scenes.
+Respond directly to the following message. Use earlier conversation only as context; do not repeat or summarise it unless asked.

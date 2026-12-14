@@ -1,0 +1,1 @@
+\nint main() {\n\treturn 0;\n}\n

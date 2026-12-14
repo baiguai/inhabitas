@@ -1,0 +1,2 @@
+# The first non-comment line is prepended to every user message behind the scenes.
+Respond directly to the following request about the current workspace. Inspect the relevant files before answering, and do not repeat or summarise earlier context unless asked.
