@@ -134,7 +134,7 @@ NUM_CTX = int(_env("CTX", "8192"))
 # user + assistant, so 40 means the last 20 exchanges. Raising it improves
 # long-term memory but slows every reply, because the whole thing has to be
 # re-read by the model each time. 20-40 is the useful range.
-MAX_HISTORY_MESSAGES = int(_env("MAX_HISTORY", "40"))
+MAX_HISTORY_MESSAGES = int(_env("MAX_HISTORY", "60"))
 
 # Safety timeout for a single reply, in seconds. If the model wedges, the
 # program gives up instead of hanging forever.
@@ -413,12 +413,14 @@ def memory_lines(hist: List[Dict[str, str]], exchanges: int = 5) -> List[str]:
         return ["(no exchanges in memory yet)"]
     messages = hist[-(exchanges * 2):]
     lines = []
-    for m in messages:
+    for i, m in enumerate(messages):
         text = m["content"]
         if m["role"] == "user":
             text = strip_user_message_prefix(text)
         who = "User" if m["role"] == "user" else AGENT_LABEL
         lines.append(f"{who}: {text}")
+        if i < len(messages) - 1:
+            lines.append("")
     return lines
 
 
