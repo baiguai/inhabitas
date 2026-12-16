@@ -131,10 +131,18 @@ KEEP_ALIVE = _env("KEEP_ALIVE", "30m")
 NUM_CTX = int(_env("CTX", "8192"))
 
 # How many past messages get replayed to the model each turn. Each message is
-# user + assistant, so 40 means the last 20 exchanges. Raising it improves
-# long-term memory but slows every reply, because the whole thing has to be
-# re-read by the model each time. 20-40 is the useful range.
-MAX_HISTORY_MESSAGES = int(_env("MAX_HISTORY", "60"))
+# user + assistant, so 40 means the last 20 exchanges. This is what lets the
+# player character "remember" earlier turns, including turns from a previous
+# run of the same session: the latest session file is reloaded on startup and
+# its last N messages are sent again with every request.
+#
+# Raising it improves recall but slows every reply, because the whole thing has
+# to be re-read by the model each time. It also shares NUM_CTX with the system
+# prompt (which is fairly long for the RPG profiles), so a value that is too
+# large can push the system prompt out of the window and make behaviour worse,
+# not better. Lower this if replies slow down or the character starts losing
+# track of the current scene.
+MAX_HISTORY_MESSAGES = int(_env("MAX_HISTORY", "80"))
 
 # Safety timeout for a single reply, in seconds. If the model wedges, the
 # program gives up instead of hanging forever.
@@ -207,6 +215,9 @@ def get_session_path(session_id: Optional[str] = None) -> Path:
 
 
 def get_latest_session() -> Optional[Path]:
+    # Startup resumes this file, so a restart continues the same campaign
+    # rather than starting with an empty memory. ':new' is the explicit way
+    # to begin a different session.
     sessions = sorted(get_memory_dir().glob("session_*.jsonl"))
     return sessions[-1] if sessions else None
 
@@ -384,6 +395,7 @@ def print_commands() -> None:
     print("  :sessions      list sessions")
     print("  :load <id>     load a session (e.g. :load 20261002_014003)")
     print("  :reload        reload the current session from disk")
+    print("  :prompt        show where the live system/prefix prompts came from (auto-reloaded each turn)")
     print("  :memory        show the last 5 exchanges the AI has in context (':memory 10' for more)")
     print("  :clear         clear in-memory context (history preserved)")
     print("  :wipe          delete the current session file")
@@ -881,6 +893,9 @@ PREFIX_PROMPT_FILE = Path(_env("PREFIX_PROMPT", str(_default_prefix_prompt_path(
 
 
 def load_prefix_prompt() -> str:
+    # Replayed in front of every user message, including old ones in history.
+    # Keep it short: a long prefix is paid for on every turn. It is a good
+    # place for a one-line reminder about same-session memory and tone.
     try:
         if not PREFIX_PROMPT_FILE.exists():
             return ""
@@ -896,6 +911,9 @@ def load_prefix_prompt() -> str:
 
 
 def build_system_prompt(io_enabled: bool = False) -> str:
+    # Called for every reply, not cached at startup, so editing sys_prompt.txt
+    # takes effect on the very next turn. ':prompt' below only reports what was
+    # loaded; there is nothing to rebuild in memory.
     rows = load_prompt_rows()
     if not rows:
         if SYS_PROMPT_FILE.exists():
@@ -910,6 +928,20 @@ def build_system_prompt(io_enabled: bool = False) -> str:
     if prefix:
         return f"{prefix} {base}".strip()
     return base
+
+
+def prompt_status() -> List[str]:
+    """Lines for ':prompt': confirm where the live prompts came from."""
+    rows = load_prompt_rows()
+    prefix = load_prefix_prompt()
+    lines = [
+        f"[agent] System prompt: {SYS_PROMPT_FILE} ({len(rows)} rows)",
+        f"[agent] Prefix prompt: {PREFIX_PROMPT_FILE} ({len(prefix.split())} words)",
+        "[agent] Both are re-read from disk every reply; edits apply on the next turn.",
+    ]
+    if not rows:
+        lines.append("[agent] No usable rows found, so the built-in prompt is in use.")
+    return lines
 
 
 def chat_stream_events(messages: List[Dict], model: str, tools: Optional[List[Dict]] = None,
@@ -1390,6 +1422,9 @@ def main():
             print(f"[agent] Check free disk space, or try another with ':model <name>'.")
             sys.exit(1)
 
+    # Resume the most recent session so a restart keeps the same in-character
+    # memories. load_history() below trims this to MAX_HISTORY_MESSAGES, which
+    # is the practical limit on what the player character can recall.
     latest = get_latest_session()
     sp = latest if latest else get_session_path()
     resuming = latest is not None
@@ -1467,6 +1502,10 @@ def main():
                 log_write(sp, f"(model switched to {new_model})")
                 save_model_pref(new_model)
                 model = new_model
+            continue
+        if lc in (":prompt", ":sys", ":sysprompt"):
+            for line in prompt_status():
+                print(line)
             continue
         if lc == ":memory" or lc.startswith(":memory "):
             rest = cmd[len(":memory"):].strip()
@@ -1842,7 +1881,7 @@ if App is not None:
             sp = self.sp
             # Handle commands (reuse CLI logic)
             if lc in ("?", ":help", "help"):
-                self._append_output("Commands: :quit/:exit, :new, :sessions, :load <id>, :memory [n], :clear, :reload, :wipe, :transcript, :readfiles <glob>, :io [on|off], :model, :update")
+                self._append_output("Commands: :quit/:exit, :new, :sessions, :load <id>, :prompt (show live prompts; auto-reloaded), :memory [n], :clear, :reload, :wipe, :transcript, :readfiles <glob>, :io [on|off], :model, :update")
                 return
             if lc in (":quit", ":exit"):
                 self.exit()
@@ -1908,6 +1947,10 @@ if App is not None:
                     log_write(self.sp, f"(model switched to {new_model})")
                     save_model_pref(new_model, emit=self._append_output)
                     self.model = new_model
+                return
+            if lc in (":prompt", ":sys", ":sysprompt"):
+                for line in prompt_status():
+                    self._append_output(line)
                 return
             if lc == ":memory" or lc.startswith(":memory "):
                 rest = cmd[len(":memory"):].strip()

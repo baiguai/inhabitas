@@ -1,2 +1,5 @@
 # The first non-comment line is prepended to every user message behind the scenes.
-Respond directly to the following message. Use earlier conversation only as context; do not repeat or summarise it unless asked.
+# Keep it to one short line: it is replayed with every past message, so a long
+# prefix eats context. This wording reinforces same-session recall without
+# asking the player character to recap on every turn.
+Respond directly to the latest message. Treat earlier turns in this session, including ones from a previous run, as things you remember; use them naturally without repeating or summarising them unless asked.
